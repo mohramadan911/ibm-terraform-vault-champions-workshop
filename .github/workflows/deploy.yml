@@ -1,0 +1,195 @@
+name: 🚀 IBM Terraform & Vault Workshop Deployment
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action to perform'
+        required: true
+        default: 'plan'
+        type: choice
+        options:
+        - plan
+        - apply
+        - destroy
+
+env:
+  AWS_REGION: eu-west-1
+  TF_VERSION: 1.6.0
+
+jobs:
+  terraform:
+    name: 'Terraform ${{ github.event.inputs.action || (github.event_name == ''push'' && ''apply'') || ''plan'' }}'
+    runs-on: ubuntu-latest
+    
+    # Use the Bash shell regardless whether the GitHub Actions runner is ubuntu-latest, macos-latest, or windows-latest
+    defaults:
+      run:
+        shell: bash
+    
+    steps:
+    # Checkout the repository to the GitHub Actions runner
+    - name: 📥 Checkout
+      uses: actions/checkout@v4
+    
+    # Configure AWS credentials
+    - name: 🔐 Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: ${{ env.AWS_REGION }}
+    
+    # Verify AWS credentials
+    - name: ✅ Verify AWS Credentials
+      run: |
+        aws sts get-caller-identity
+        echo "AWS Region: $AWS_REGION"
+    
+    # Install the latest version of Terraform CLI
+    - name: 🏗️ Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: ${{ env.TF_VERSION }}
+        terraform_wrapper: false
+    
+    # Initialize a new or existing Terraform working directory
+    - name: 🔧 Terraform Init
+      run: terraform init
+    
+    # Validate terraform files
+    - name: 🔍 Terraform Validate
+      run: terraform validate
+    
+    # Format terraform files
+    - name: 📝 Terraform Format Check
+      run: terraform fmt -check -recursive
+      continue-on-error: true
+    
+    # Generates an execution plan for Terraform
+    - name: 📋 Terraform Plan
+      id: plan
+      run: |
+        terraform plan -detailed-exitcode -no-color -out=tfplan
+        echo "exitcode=$?" >> $GITHUB_OUTPUT
+      continue-on-error: true
+    
+    # Save plan output
+    - name: 💾 Save Terraform Plan
+      if: steps.plan.outputs.exitcode == 2
+      run: |
+        terraform show -no-color tfplan > tfplan.txt
+        echo "## 📋 Terraform Plan Output" >> $GITHUB_STEP_SUMMARY
+        echo '```hcl' >> $GITHUB_STEP_SUMMARY
+        cat tfplan.txt >> $GITHUB_STEP_SUMMARY
+        echo '```' >> $GITHUB_STEP_SUMMARY
+    
+    # Apply terraform plan on push to main or manual trigger
+    - name: 🚀 Terraform Apply
+      if: |
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'apply')
+      run: |
+        echo "🎯 Deploying IBM Terraform & Vault Workshop..."
+        echo "👨‍💻 Presenter: Mohamed Ramadan Issa"
+        echo "🎪 Target: IBM Champions Saudi Arabia"
+        echo "🌍 Region: $AWS_REGION"
+        terraform apply -auto-approve tfplan
+    
+    # Destroy infrastructure if requested
+    - name: 🧹 Terraform Destroy
+      if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
+      run: |
+        echo "🧹 Destroying IBM Terraform & Vault Workshop infrastructure..."
+        echo "⚠️ This will remove all resources to avoid charges"
+        terraform destroy -auto-approve
+    
+    # Get outputs after apply
+    - name: 📤 Terraform Outputs
+      if: |
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'apply')
+      run: |
+        echo "## 🎉 Deployment Complete!" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### 🌐 Application URLs:" >> $GITHUB_STEP_SUMMARY
+        echo "- **Web App**: $(terraform output -raw webapp_url)" >> $GITHUB_STEP_SUMMARY
+        echo "- **Vault UI**: $(terraform output -raw vault_url)" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### 🔐 Vault Access:" >> $GITHUB_STEP_SUMMARY
+        echo '```bash' >> $GITHUB_STEP_SUMMARY
+        echo "export VAULT_ADDR=$(terraform output -raw vault_url)" >> $GITHUB_STEP_SUMMARY
+        echo "export VAULT_TOKEN=$(terraform output -raw vault_root_token)" >> $GITHUB_STEP_SUMMARY
+        echo "vault status" >> $GITHUB_STEP_SUMMARY
+        echo '```' >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### 📊 Demo Commands:" >> $GITHUB_STEP_SUMMARY
+        echo '```bash' >> $GITHUB_STEP_SUMMARY
+        echo "# Check database credentials in Vault" >> $GITHUB_STEP_SUMMARY
+        echo "vault kv get secret/database" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "# List all AWS resources" >> $GITHUB_STEP_SUMMARY
+        echo "aws ec2 describe-instances --region $AWS_REGION --query 'Reservations[*].Instances[*].[InstanceId,State.Name,Tags[?Key==\`Name\`].Value|[0]]' --output table" >> $GITHUB_STEP_SUMMARY
+        echo '```' >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### ⚠️ Important:" >> $GITHUB_STEP_SUMMARY
+        echo "- 🎯 **Workshop Duration**: 10 minutes" >> $GITHUB_STEP_SUMMARY
+        echo "- 👨‍💻 **Presenter**: Mohamed Ramadan Issa" >> $GITHUB_STEP_SUMMARY
+        echo "- 🎪 **Target**: IBM Champions Saudi Arabia" >> $GITHUB_STEP_SUMMARY
+        echo "- 💰 **Cleanup**: Run \`terraform destroy\` after demo to avoid charges!" >> $GITHUB_STEP_SUMMARY
+    
+    # Security scan (optional)
+    - name: 🔒 Security Scan
+      if: github.event_name == 'pull_request'
+      run: |
+        echo "🔍 Running security checks..."
+        # Check for hardcoded secrets (basic check)
+        if grep -r "AKIA\|aws_secret_access_key\|password.*=" . --exclude-dir=.git --exclude="*.md" --exclude="*.yml"; then
+          echo "⚠️ Potential hardcoded credentials found!"
+          exit 1
+        fi
+        echo "✅ No obvious security issues found"
+    
+    # Cost estimation (optional - requires infracost)
+    - name: 💰 Cost Estimation
+      if: steps.plan.outputs.exitcode == 2
+      continue-on-error: true
+      run: |
+        echo "💰 Estimated AWS costs for this workshop:"
+        echo "- EC2 t3.micro instances: ~$0.02/hour each"
+        echo "- RDS db.t3.micro: ~$0.02/hour"
+        echo "- Application Load Balancer: ~$0.025/hour"
+        echo "- Data transfer and storage: minimal"
+        echo ""
+        echo "📊 Total estimated cost: ~$0.10-0.15/hour"
+        echo "⏱️ Workshop duration: 10 minutes = ~$0.02-0.03 total"
+        echo ""
+        echo "⚠️ Remember to run 'terraform destroy' after the workshop!"
+
+  # Notification job (runs after terraform job)
+  notify:
+    name: 📢 Notify Deployment Status
+    runs-on: ubuntu-latest
+    needs: terraform
+    if: always()
+    
+    steps:
+    - name: 📢 Deployment Notification
+      run: |
+        if [ "${{ needs.terraform.result }}" == "success" ]; then
+          echo "🎉 IBM Terraform & Vault Workshop deployment successful!"
+          echo "👨‍💻 Presenter: Mohamed Ramadan Issa"
+          echo "🎪 Target: IBM Champions Saudi Arabia"
+          echo "🌍 Region: eu-west-1"
+          echo "⏱️ Ready for 10-minute demo!"
+        else
+          echo "❌ Deployment failed. Please check the logs."
+          echo "🔧 Common issues:"
+          echo "  - Check AWS credentials in repository secrets"
+          echo "  - Verify AWS region permissions"
+          echo "  - Ensure Terraform syntax is correct"
+        fi
